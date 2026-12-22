@@ -376,6 +376,26 @@ TEST_CASE("HTTP HEAD failures use the HTTP formatter without probing", "[httpfs]
 	CHECK(HTTPTestHelper::CountRequests(observations, "HEAD", status) == expected_attempts);
 }
 
+TEST_CASE("HTTP errors contain the reason phrase that the server sent", "[httpfs][errors][head]") {
+	const string client_implementation = GENERATE("curl", "httplib");
+	CAPTURE(client_implementation);
+	MockS3ServerConfig config;
+	config.auth.stale_authorization = "Bearer head-test";
+	// The mock server sends "Internal Server Error" for a status it doesn't know, while DuckDB calls those "Unknown"
+	config.auth.stale_status = 499;
+	MockS3Server server(std::move(config));
+	DuckDB db(nullptr);
+	Connection con(db);
+	HTTPTestHelper::Configure(db, con, 0, client_implementation);
+	HTTPTestHelper::RequireQueryOk(con, "SET extra_http_headers=MAP {'Authorization': 'Bearer head-test'}");
+	con.BeginTransaction();
+	auto &fs = FileSystem::GetFileSystem(*con.context);
+	REQUIRE_THROWS_MATCHES(fs.OpenFile(server.HTTPPath(), FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_DIRECT_IO),
+	                       std::exception,
+	                       ExceptionMatches(ExceptionType::HTTP, Catch::Contains("(HTTP 499 Internal Server Error)")));
+	con.Rollback();
+}
+
 TEST_CASE("HTTP metadata requests reject failed HEAD outcomes before using their status", "[httpfs][errors][head]") {
 	class FailedHeadHTTPUtil : public HTTPFSCurlUtil {
 	public:

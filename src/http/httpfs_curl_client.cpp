@@ -788,7 +788,15 @@ private:
 		response->reason = HTTPUtil::GetStatusMessage(status_code);
 		if (!request_info->header_collection.empty()) {
 			response->headers = request_info->header_collection.back();
-			// We should not return __RESPONSE_STATUS__ to the user. It's only there for debugging.
+			if (response->headers.HasHeader("__RESPONSE_STATUS__")) {
+				// "HTTP/1.1 404 The specified blob does not exist.", but HTTP/2 has no reason phrase
+				const auto status_line = response->headers.GetHeaderValue("__RESPONSE_STATUS__");
+				const auto status_end = status_line.find(' ', status_line.find(' ') + 1);
+				if (status_end != string::npos && status_end + 1 < status_line.size()) {
+					response->reason = status_line.substr(status_end + 1);
+				}
+			}
+			// We should not return __RESPONSE_STATUS__ to the user as a header.
 			response->headers.RemoveAll("__RESPONSE_STATUS__");
 		}
 		// ResetRequestInfo();
